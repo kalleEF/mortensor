@@ -340,7 +340,14 @@ pattern of change where the counts are too sparse, with a warning (both
 are safeguards of this package). With many small cells:
 
 * model at a coarser resolution (age groups instead of single years, or
-  wider groups at young ages, `mt_regroup()`);
+  wider groups at young ages, `mt_regroup()`). Merge the youngest age
+  groups also before the 1D PCLM (`step_ungroup()`): when the youngest
+  group has no deaths in a year, the PCLM of that year estimates rates
+  near zero at these ages, with a warning of class
+  `mt_warning_ungroup_zero_edge`. Merge the youngest groups until the
+  merged group has deaths in every year and stratum, or use
+  `mt_ungroup(dims = 2)`, which smooths over years and changes the rates
+  at all ages;
 * pool information across strata, for example `li_lee(common_by = "sex")`
   for regions or deprivation groups, or borrow strength across ages and
   years within a stratum with the smoothing priors of `apc_bayes()`;

@@ -1,5 +1,30 @@
 # mortensor 0.3.0.9000
 
+## Fixes in ensembles, comparisons, StanMoMo fits and ungrouping (F1)
+
+* `ensemble()`: a component that fits but fails to forecast (for example a
+  singular matrix in `stmomo("m8")`) is left out of the forecast with a
+  warning of class `mt_warning_ensemble_forecast` (it stopped the whole
+  forecast). Forecasts without such failures are unchanged.
+* `ensemble()`: the inner backtests for the weights use the `cores` of
+  `mt_fit()` (same results as on one core), and the fit keeps their scores
+  in `fit$inner_backtest`, one `mt_backtest()` table with the column
+  `component`.
+* `mt_compare()` has a `prep` argument for the elements without their own
+  preprocessing (`prep` passed through `...` gave an error), and leaves out
+  a model that fails at every origin, with a warning of class
+  `mt_warning_compare`.
+* `stanmomo(require_convergence = TRUE)` fails a fit whose chains have not
+  converged (largest R-hat above 1.05), so that backtests and ensembles
+  drop it, as for `apc_bayes()`; the convergence warnings have the class
+  `mt_warning_stanmomo_convergence`.
+* `mt_ungroup()` and `step_ungroup()` warn (class
+  `mt_warning_ungroup_zero_edge`) when the youngest age group has no deaths
+  in a year: the 1D PCLM then estimates rates near zero at these ages. The
+  FAQ on zero deaths describes the remedies.
+* The error of `apc_bayes(resolution = "observed")` for age groups of
+  unequal width names `resolution = "grid"`.
+
 Work packages of `dev/coherence-plan.md`: ideas on coherent forecasting
 from the design note and the coherent forecasting branch of bamp.
 

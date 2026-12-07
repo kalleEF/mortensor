@@ -11,7 +11,8 @@ stanmomo(
   chains = 4,
   iter = 2000,
   cores = 1,
-  seed = NULL
+  seed = NULL,
+  require_convergence = FALSE
 )
 }
 \arguments{
@@ -28,6 +29,9 @@ of them warm-up).}
 
 \item{seed}{Seed of the sampler; \code{NULL} draws one from R's random number
 generator, so that \code{set.seed()} makes fits reproducible.}
+
+\item{require_convergence}{Fail when the largest R-hat is above 1.05
+(default \code{FALSE}: warn).}
 }
 \value{
 A model specification.
@@ -65,8 +69,12 @@ dispersion of its posterior draw where the draws keep their order, and
 otherwise draw the dispersion from its posterior.
 
 The fit warns when the chains have not converged (largest R-hat of the
-model parameters above 1.05) or had divergent transitions; then use more
-\code{iter} or \code{chains}. Cohort models need single years of age. StanMoMo
+model parameters above 1.05) or had divergent transitions (warning class
+\code{mt_warning_stanmomo_convergence}); then use more \code{iter} or \code{chains}.
+With \code{require_convergence = TRUE}, a fit whose chains have not converged
+fails instead, as in \code{\link[=apc_bayes]{apc_bayes()}}: the stratum is reported as failed in
+the diagnostics, a backtest skips the origin, and an \code{\link[=ensemble]{ensemble()}} leaves
+the component out. Cohort models need single years of age. StanMoMo
 needs whole numbers: deaths and exposures are rounded (a warning reports
 rounding of exposures by more than 1\%). Fits take from seconds to
 minutes per stratum; \code{cores} runs the chains in parallel.

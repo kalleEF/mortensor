@@ -14,6 +14,7 @@ mt_compare(
   h = 10,
   n_draws = 200,
   quantities = NULL,
+  prep = NULL,
   ...
 )
 
@@ -61,6 +62,9 @@ mt_plot_compare(
 the training data of the first forecast).}
 
 \item{origins, h, n_draws, quantities}{Passed to \code{\link[=mt_backtest]{mt_backtest()}}.}
+
+\item{prep}{Preprocessing (\code{\link[=mt_prep]{mt_prep()}}) of the elements of \code{specs} without
+their own.}
 
 \item{...}{Further arguments of \code{\link[=mt_backtest]{mt_backtest()}}.}
 
@@ -131,9 +135,11 @@ forecasts (models, scenarios, jump-off choices) as a table or a figure.
 list on the same data and origins and returns one backtest whose
 \code{model} column holds the names (in the order given). An element can be
 a model specification or \code{list(spec = , prep = )} with its own
-preprocessing. Without \code{origins}, the default origins of
+preprocessing; \code{prep} is the preprocessing of the elements without
+their own. Without \code{origins}, the default origins of
 \code{\link[=mt_backtest]{mt_backtest()}} are chosen once for all models, with enough training
-years for the model that needs the most.
+years for the model that needs the most. A model that fails at every
+origin is left out with a warning of class \code{mt_warning_compare}.
 \item \code{mt_score_table()} gives the mean scores of a backtest for every
 target it holds side by side: log death rates without suffix, life
 expectancy with \verb{_le} (years), the age-standardised rate with \verb{_asr},

@@ -31,8 +31,12 @@
 #' otherwise draw the dispersion from its posterior.
 #'
 #' The fit warns when the chains have not converged (largest R-hat of the
-#' model parameters above 1.05) or had divergent transitions; then use more
-#' `iter` or `chains`. Cohort models need single years of age. StanMoMo
+#' model parameters above 1.05) or had divergent transitions (warning class
+#' `mt_warning_stanmomo_convergence`); then use more `iter` or `chains`.
+#' With `require_convergence = TRUE`, a fit whose chains have not converged
+#' fails instead, as in [apc_bayes()]: the stratum is reported as failed in
+#' the diagnostics, a backtest skips the origin, and an [ensemble()] leaves
+#' the component out. Cohort models need single years of age. StanMoMo
 #' needs whole numbers: deaths and exposures are rounded (a warning reports
 #' rounding of exposures by more than 1%). Fits take from seconds to
 #' minutes per stratum; `cores` runs the chains in parallel.
@@ -45,6 +49,8 @@
 #' @param cores Cores for the chains.
 #' @param seed Seed of the sampler; `NULL` draws one from R's random number
 #'   generator, so that `set.seed()` makes fits reproducible.
+#' @param require_convergence Fail when the largest R-hat is above 1.05
+#'   (default `FALSE`: warn).
 #' @return A model specification.
 #' @references
 #' Barigou K, Goffard P-O, Loisel S, Salhi Y (2023). Bayesian model
@@ -66,7 +72,7 @@
 #' }
 #' @export
 stanmomo <- function(model = c("lc", "rh", "apc", "cbd", "m6"), family = c("poisson", "nb"), h_max = 50,
-                     chains = 4, iter = 2000, cores = 1, seed = NULL) {
+                     chains = 4, iter = 2000, cores = 1, seed = NULL, require_convergence = FALSE) {
   need_pkg("StanMoMo", "for stanmomo()")
   need_pkg("rstan", "for stanmomo()")
   model <- match.arg(model)
@@ -74,9 +80,10 @@ stanmomo <- function(model = c("lc", "rh", "apc", "cbd", "m6"), family = c("pois
   check_number(h_max, "h_max", lower = 2, integerish = TRUE)
   check_number(chains, "chains", lower = 1, integerish = TRUE)
   check_number(iter, "iter", lower = 20, integerish = TRUE)
+  check_flag(require_convergence, "require_convergence")
   names <- c(lc = "Lee-Carter", rh = "Renshaw-Haberman", apc = "APC", cbd = "CBD", m6 = "M6")
   new_mt_spec("stanmomo", list(model = model, family = family, h_max = h_max, chains = chains, iter = iter,
-                               cores = cores, seed = seed),
+                               cores = cores, seed = seed, require_convergence = require_convergence),
               min_periods = 8,
               label = sprintf("StanMoMo %s%s", names[[model]], if (family == "nb") " (negative binomial)" else ""))
 }
@@ -111,10 +118,12 @@ fit_model.mt_spec_stanmomo <- function(spec, D, E, ages, periods, ...) {
   rhat_max <- max(rhat, na.rm = TRUE)
   divergent <- rstan::get_num_divergent(fit)
   if (rhat_max > 1.05) {
-    warning(sprintf("StanMoMo chains have not converged (largest R-hat %.2f); use more `iter` or `chains`.",
-                    rhat_max), call. = FALSE)
+    msg <- sprintf("StanMoMo chains have not converged (largest R-hat %.2f); use more `iter` or `chains`.",
+                   rhat_max)
+    if (isTRUE(p$require_convergence)) mt_abort(msg, class = "model_fit")
+    mt_warn(msg, class = "stanmomo_convergence")
   }
-  if (divergent > 0) warning(sprintf("StanMoMo: %d divergent transitions.", divergent), call. = FALSE)
+  if (divergent > 0) mt_warn(sprintf("StanMoMo: %d divergent transitions.", divergent), class = "stanmomo_convergence")
   na <- nrow(D)
   nt <- ncol(D)
   # fitted rates: posterior mean of the expected rates over up to 500 draws

@@ -86,7 +86,10 @@
 #' paths keep the dependence between strata and the coherence of reconciled
 #' components (`reconciled()`). A component that fails in a stratum is
 #' replaced there by the other components in proportion to their weights;
-#' this is recorded in the diagnostics. Any model specification can be a
+#' this is recorded in the diagnostics. A component that fits but fails to
+#' forecast (for example a singular matrix in the simulation of its index) is
+#' left out of that forecast with a warning of class
+#' `mt_warning_ensemble_forecast`. Any model specification can be a
 #' component, including joint models, Bayesian models, tuned, bootstrapped
 #' and reconciled models, and other ensembles. The components must forecast
 #' the same strata: with [reconciled()] components, add the aggregates of the
@@ -100,7 +103,11 @@
 #' weights are equal, with a warning of class `mt_warning_ensemble_weights`.
 #' With `top_k`, the stacking weights of `"crps_stack"` are computed among
 #' the kept components; with the other weights, the dropped components get
-#' weight 0.
+#' weight 0. The fitted ensemble keeps the scores of the inner backtests of
+#' all components in `fit$inner_backtest` (an [mt_backtest()] table with the
+#' column `component`, for example for [mt_score()]). The inner backtests use
+#' the `cores` of [mt_fit()] for their origins, with the same results as on
+#' one core.
 #'
 #' A mixture is wider than its components when they disagree, which often
 #' corrects the too narrow intervals of single models; a linear pool of
@@ -218,7 +225,7 @@ mt_fit.mt_spec_ensemble <- function(spec, data, prep = NULL, cores = 1, ...) {
   }
   inner <- NULL
   if (!is.numeric(p$weights) && p$weights != "equal" || !is.null(p$top_k)) {
-    inner <- ensemble_inner_backtests(p, data, prep)
+    inner <- ensemble_inner_backtests(p, data, prep, cores)
     ensemble_inner_check(inner, p, names(p$components))
   }
   # top_k: the components with the lowest mean CRPS on the cells that all of
@@ -257,7 +264,7 @@ mt_fit.mt_spec_ensemble <- function(spec, data, prep = NULL, cores = 1, ...) {
               "level_totals")
   out <- c(list(spec = spec, prep = prep), ref[intersect(fields, names(ref))],
            list(components = fits[ok], weights = stats::setNames(w[ok], names(fits)[ok]), diagnostics = diag,
-                reconcile = common_reconcile(fits[ok])))
+                reconcile = common_reconcile(fits[ok]), inner_backtest = ensemble_inner_table(inner)))
   class(out) <- c("mt_fit_ensemble", "mt_fit")
   out
 }
@@ -279,7 +286,7 @@ common_reconcile <- function(fits) {
 # year. Stacking keeps the draws of the scored log rates; the weights of
 # Kontis et al. (2017) score life expectancy and keep its value at the mean
 # forecast rates
-ensemble_inner_backtests <- function(p, data, prep) {
+ensemble_inner_backtests <- function(p, data, prep, cores = 1) {
   last <- max(mt_grid(data)$period$lower)
   origins <- seq(last - p$inner_origins - p$inner_h + 1, last - p$inner_h)
   n_draws <- p$inner_n_draws %||% 100
@@ -289,12 +296,28 @@ ensemble_inner_backtests <- function(p, data, prep) {
     suppressWarnings(tryCatch({
       if (keep) {
         backtest_impl(cs, data, origins = origins, h = p$inner_h, prep = prep, n_draws = n_draws,
-                      quantities = quantities, keep_draws = TRUE)
+                      quantities = quantities, keep_draws = TRUE, cores = cores)
       } else {
-        mt_backtest(cs, data, origins = origins, h = p$inner_h, prep = prep, n_draws = n_draws)
+        mt_backtest(cs, data, origins = origins, h = p$inner_h, prep = prep, n_draws = n_draws, cores = cores)
       }
     }, error = function(e) NULL))
   })
+}
+
+# The scores of the inner backtests of all components (column `component`),
+# without the kept draws; NULL without inner backtests
+ensemble_inner_table <- function(inner) {
+  if (is.null(inner)) return(NULL)
+  tabs <- lapply(names(inner), function(n) {
+    if (is.null(inner[[n]])) return(NULL)
+    b <- as.data.table(inner[[n]])
+    b <- b[, setdiff(names(b), c("draws", "plugin")), with = FALSE]
+    cbind(data.table(component = n), b)
+  })
+  out <- rbindlist(tabs, fill = TRUE)
+  if (!nrow(out)) return(NULL)
+  setattr(out, "class", c("mt_backtest", class(out)))
+  out
 }
 
 # Warns when the inner backtest of a component failed or scored fewer
@@ -509,17 +532,32 @@ mt_forecast.mt_fit_ensemble <- function(fit, h = 10, to = NULL, n_draws = 500, s
   w <- fit$weights
   out <- with_seed(seed, {
     comp_draws <- lapply(names(fit$components), function(n) {
-      mt_forecast(fit$components[[n]], h = h, n_draws = n_draws, predictive = predictive, exposure = exposure)$rates
+      tryCatch(mt_forecast(fit$components[[n]], h = h, n_draws = n_draws, predictive = predictive,
+                           exposure = exposure)$rates, error = function(e) e)
     })
-    d <- dim(comp_draws[[1]])
+    # a component that fails to forecast is left out (its draws come from the others)
+    failed <- vapply(comp_draws, inherits, logical(1), what = "error")
+    if (all(failed)) {
+      mt_abort(sprintf("Every ensemble component failed to forecast; the first error: %s",
+                       conditionMessage(comp_draws[[1]])), class = "model_fit")
+    }
+    if (any(failed)) {
+      mt_warn(sprintf("Ensemble component(s) failed to forecast and are left out: %s.",
+                      paste(sprintf("%s (%s)", names(fit$components)[failed],
+                                    vapply(comp_draws[failed], conditionMessage, "")), collapse = "; ")),
+              class = "ensemble_forecast")
+    }
+    d <- dim(comp_draws[[which(!failed)[1]]])
     arr <- array(NA_real_, d)
     # one component per draw for all strata, so that each path keeps the
     # dependence between strata (and the coherence of reconciled components)
-    avail <- vapply(comp_draws, function(a) apply(a[, , , 1, drop = FALSE], 3, function(z) !anyNA(z)),
-                    logical(d[3]))
+    avail <- vapply(seq_along(comp_draws), function(k) {
+      if (failed[k]) return(rep(FALSE, d[3]))
+      apply(comp_draws[[k]][, , , 1, drop = FALSE], 3, function(z) !anyNA(z))
+    }, logical(d[3]))
     avail <- matrix(avail, d[3])
     pick <- sample(seq_along(w), n_draws, replace = TRUE, prob = w / sum(w))
-    for (k in unique(pick)) {
+    for (k in setdiff(unique(pick), which(failed))) {
       j <- which(pick == k)
       arr[, , , j] <- comp_draws[[k]][, , , j, drop = FALSE]
     }

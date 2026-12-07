@@ -121,7 +121,10 @@ Each draw of the ensemble comes from one component for all strata, so
 paths keep the dependence between strata and the coherence of reconciled
 components (\code{reconciled()}). A component that fails in a stratum is
 replaced there by the other components in proportion to their weights;
-this is recorded in the diagnostics. Any model specification can be a
+this is recorded in the diagnostics. A component that fits but fails to
+forecast (for example a singular matrix in the simulation of its index) is
+left out of that forecast with a warning of class
+\code{mt_warning_ensemble_forecast}. Any model specification can be a
 component, including joint models, Bayesian models, tuned, bootstrapped
 and reconciled models, and other ensembles. The components must forecast
 the same strata: with \code{\link[=reconciled]{reconciled()}} components, add the aggregates of the
@@ -135,7 +138,11 @@ inner backtest fails gets weight 0; when every inner backtest fails, the
 weights are equal, with a warning of class \code{mt_warning_ensemble_weights}.
 With \code{top_k}, the stacking weights of \code{"crps_stack"} are computed among
 the kept components; with the other weights, the dropped components get
-weight 0.
+weight 0. The fitted ensemble keeps the scores of the inner backtests of
+all components in \code{fit$inner_backtest} (an \code{\link[=mt_backtest]{mt_backtest()}} table with the
+column \code{component}, for example for \code{\link[=mt_score]{mt_score()}}). The inner backtests use
+the \code{cores} of \code{\link[=mt_fit]{mt_fit()}} for their origins, with the same results as on
+one core.
 
 A mixture is wider than its components when they disagree, which often
 corrects the too narrow intervals of single models; a linear pool of

@@ -283,7 +283,9 @@ apc_cells <- function(x, periods) {
   axis <- mt_axis(ag$age_lo, ag$age_hi, kind = "age")
   w <- unique((ag$age_hi - ag$age_lo)[is.finite(ag$age_hi)])
   if (length(w) != 1L) {
-    mt_abort("bamp needs age groups of equal width; regroup the deaths with mt_regroup().", class = "model_data")
+    mt_abort(paste("bamp needs age groups of equal width at `resolution = \"observed\"`; use",
+                   "`resolution = \"grid\"` (single years of age, with step_ungroup() in `prep`) or regroup the",
+                   "deaths with mt_regroup()."), class = "model_data")
   }
   g <- list(age = axis, period = single_years(min(periods), max(periods)))
   xx <- x

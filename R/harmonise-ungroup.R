@@ -370,6 +370,7 @@ ungroup_rates <- function(D, E, g, omega, ctl, dims) {
   }
   out <- list()
   dg <- list()
+  zero_edge <- character()
   for (s in unique(D$stratum)) {
     Ds <- D[stratum == s]
     if (dims == 1) {
@@ -380,6 +381,13 @@ ungroup_rates <- function(D, E, g, omega, ctl, dims) {
         o <- Ds[p1 == p]
         e_grid <- Earr[, p, s]
         inf <- infant(o)
+        # no deaths in the youngest age group (wider than one year): the maximum likelihood rates there
+        # tend to zero
+        young <- o[!inf]
+        y1 <- which.min(young$age_lo)
+        if (nrow(young) > 1 && young$value[y1] == 0 && young$age_hi[y1] - young$age_lo[y1] > 1) {
+          zero_edge <- c(zero_edge, sprintf("stratum %s, %s", s, g$period$labels[p]))
+        }
         if (any(inf)) {
           r <- ungroup_rate_block(o[!inf], list(e_grid), fa1, bas1$B, list(bas1$P), ctl, omega, n_open)
         } else {
@@ -416,6 +424,13 @@ ungroup_rates <- function(D, E, g, omega, ctl, dims) {
                                           ed = r$fit$ed, max_rel_diff = r$rel, at_bound = isTRUE(r$fit$at_bound),
                                           open_iterations = r$open_iterations, open_converged = r$open_converged)
     }
+  }
+  if (length(zero_edge)) {
+    mt_warn(sprintf(paste("The youngest age group has no deaths in %d stratum-period(s) (%s); the 1D PCLM then",
+                          "estimates rates near zero at these ages. Merge the youngest age groups until each has",
+                          "deaths (mt_regroup()), or use dims = 2."), length(zero_edge),
+                    paste(utils::head(zero_edge, 3), collapse = "; ")),
+            class = "ungroup_zero_edge")
   }
   list(obs = grid_table(rbindlist(out), g), diag = rbindlist(dg, fill = TRUE))
 }

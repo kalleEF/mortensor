@@ -8,9 +8,11 @@
 #'   list on the same data and origins and returns one backtest whose
 #'   `model` column holds the names (in the order given). An element can be
 #'   a model specification or `list(spec = , prep = )` with its own
-#'   preprocessing. Without `origins`, the default origins of
+#'   preprocessing; `prep` is the preprocessing of the elements without
+#'   their own. Without `origins`, the default origins of
 #'   [mt_backtest()] are chosen once for all models, with enough training
-#'   years for the model that needs the most.
+#'   years for the model that needs the most. A model that fails at every
+#'   origin is left out with a warning of class `mt_warning_compare`.
 #' * `mt_score_table()` gives the mean scores of a backtest for every
 #'   target it holds side by side: log death rates without suffix, life
 #'   expectancy with `_le` (years), the age-standardised rate with `_asr`,
@@ -45,6 +47,8 @@
 #'   `list(spec = , prep = )`).
 #' @param data An [mt_data] object.
 #' @param origins,h,n_draws,quantities Passed to [mt_backtest()].
+#' @param prep Preprocessing ([mt_prep()]) of the elements of `specs` without
+#'   their own.
 #' @param ... Further arguments of [mt_backtest()].
 #' @param backtest An [mt_backtest()] result.
 #' @param metrics Score columns of [mt_score()], for example `"crps"`,
@@ -100,10 +104,17 @@ NULL
 
 #' @rdname mt_compare
 #' @export
-mt_compare <- function(specs, data, origins = NULL, h = 10, n_draws = 200, quantities = NULL, ...) {
+mt_compare <- function(specs, data, origins = NULL, h = 10, n_draws = 200, quantities = NULL, prep = NULL, ...) {
   if (inherits(specs, "mt_spec")) specs <- list(specs)
   if (!is.list(specs) || !length(specs)) mt_abort("`specs` must be a list of model specifications.", class = "argument")
   items <- lapply(specs, spec_and_prep)
+  if (!is.null(prep)) {
+    check_class(prep, "mt_prep", "prep")
+    items <- lapply(items, function(it) {
+      it$prep <- it$prep %||% prep
+      it
+    })
+  }
   nm <- names(specs) %||% rep("", length(specs))
   nm[!nzchar(nm)] <- vapply(items[!nzchar(nm)], function(it) it$spec$label, "")
   if (anyDuplicated(nm)) mt_abort("The names of `specs` must be unique.", class = "argument")
@@ -114,12 +125,21 @@ mt_compare <- function(specs, data, origins = NULL, h = 10, n_draws = 200, quant
                                 max(vapply(items, function(it) it$spec$min_periods, 0)))
   }
   res <- lapply(seq_along(items), function(i) {
-    bt <- mt_backtest(items[[i]]$spec, data, origins = origins, h = h, prep = items[[i]]$prep, n_draws = n_draws,
-                      quantities = quantities, ...)
+    bt <- tryCatch(mt_backtest(items[[i]]$spec, data, origins = origins, h = h, prep = items[[i]]$prep,
+                               n_draws = n_draws, quantities = quantities, ...),
+                   mt_error_backtest = function(e) e)
+    if (inherits(bt, "error")) return(bt)
     bt[, model := nm[i]]
   })
-  out <- rbindlist(res, fill = TRUE)
-  out[, model := factor(model, levels = nm)]
+  failed <- vapply(res, inherits, logical(1), what = "error")
+  if (all(failed)) mt_abort(sprintf("Every model failed: %s", conditionMessage(res[[1]])), class = "backtest")
+  if (any(failed)) {
+    mt_warn(sprintf("Model(s) left out because they failed at every origin: %s.",
+                    paste(sprintf("%s (%s)", nm[failed], vapply(res[failed], conditionMessage, "")), collapse = "; ")),
+            class = "compare")
+  }
+  out <- rbindlist(res[!failed], fill = TRUE)
+  out[, model := factor(model, levels = nm[!failed])]
   setattr(out, "class", c("mt_backtest", class(out)))
   out[]
 }
